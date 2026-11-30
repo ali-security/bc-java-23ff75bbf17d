@@ -1,3 +1,31 @@
 language: java
 jdk:
   - openjdk8
+
+# Seal: the Gradle build (gradle.properties toolchains, root build.gradle) needs
+# BC_JDK8/11/17/21, runs Gradle on JDK 17 like ci/test_8.sh, and the tests read
+# bc-test-data (tag r1rv78v1) found by walking up from the module dir.
+# Two legs keep each under Travis' job limit: the bcpkix module itself, and the
+# core/prov regression suites that cover the other code bcpkix depends on.
+env:
+  jobs:
+    - SEAL_TASKS=":util:test :pkix:test"
+    - SEAL_TASKS=":core:test --tests org.bouncycastle.crypto.test.AllTests :prov:test --tests org.bouncycastle.jce.provider.test.AllTests"
+
+before_install:
+  - mkdir -p "$HOME/seal-jdks"
+  - |
+    for v in 8 11 17 21; do
+      mkdir -p "$HOME/seal-jdks/$v"
+      curl -fsSL "https://api.adoptium.net/v3/binary/latest/$v/ga/linux/x64/jdk/hotspot/normal/eclipse" | tar -xz -C "$HOME/seal-jdks/$v" --strip-components=1
+    done
+  - export BC_JDK8="$HOME/seal-jdks/8" BC_JDK11="$HOME/seal-jdks/11" BC_JDK17="$HOME/seal-jdks/17" BC_JDK21="$HOME/seal-jdks/21"
+  - export JAVA_HOME="$BC_JDK17" PATH="$BC_JDK17/bin:$PATH"
+  - java -version
+  - git clone --depth 1 --branch r1rv78v1 https://github.com/bcgit/bc-test-data.git bc-test-data
+
+install: skip
+
+script:
+  - (while sleep 240; do echo "[seal] gradle still running"; done) &
+  - ./gradlew --no-daemon --console=plain -s --init-script ci/seal-init.gradle $SEAL_TASKS

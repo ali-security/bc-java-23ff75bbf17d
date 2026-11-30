@@ -1,0 +1,45 @@
+// Seal CI init script (used by .travis.yml and .github/workflows/seal-build.yml).
+// - turns off the non-test gates the build applies as plugins (errorprone, checkstyle,
+//   nohttp, jacoco, javadoc) - they never execute the code under test;
+// - caps test fork parallelism (core/pkix ask for 8 JVMs x 1536m, CI VMs have 2 vCPU);
+// - prints one line per test plus a TEST SUMMARY per test task so the log states the counts;
+// - adds pkix CompositeKeyTest, which no AllTests suite references.
+allprojects { p ->
+    p.afterEvaluate {
+        p.tasks.withType(JavaCompile).configureEach { c ->
+            def ep = c.options.extensions.findByName('errorprone')
+            if (ep != null) {
+                ep.enabled = false
+            }
+        }
+        p.tasks.matching { t ->
+            t.name.startsWith('checkstyle') || t.name.startsWith('nohttp') ||
+                t.name.startsWith('jacoco') || t.name == 'javadoc'
+        }.configureEach { enabled = false }
+
+        p.tasks.withType(Test).configureEach { t ->
+            t.maxParallelForks = 2
+            def jac = t.extensions.findByName('jacoco')
+            if (jac != null) {
+                jac.enabled = false
+            }
+            t.testLogging {
+                events 'passed', 'skipped', 'failed'
+                exceptionFormat 'full'
+                showStandardStreams = false
+            }
+            t.afterSuite { desc, result ->
+                if (desc.parent == null) {
+                    println "TEST SUMMARY ${p.path}:${t.name}: ${result.resultType} " +
+                        "tests=${result.testCount} passed=${result.successfulTestCount} " +
+                        "failed=${result.failedTestCount} skipped=${result.skippedTestCount}"
+                }
+            }
+        }
+        if (p.path == ':pkix') {
+            p.tasks.named('test').configure { t ->
+                t.filter.includeTestsMatching 'org.bouncycastle.openssl.test.CompositeKeyTest'
+            }
+        }
+    }
+}
